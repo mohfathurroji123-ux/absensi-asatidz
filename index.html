@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Absensi Asatidz - PP Insan Kamil</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.min.js"></script>
+  <style>
+    body { background: #f0f4f1; font-family: sans-serif; }
+    .header-pondok {
+      background: linear-gradient(135deg, #1b5e20, #2e7d32);
+      color: white; padding: 20px 15px;
+      border-bottom-left-radius: 20px; border-bottom-right-radius: 20px;
+    }
+    .card-custom { border: none; border-radius: 15px; box-shadow: 0 4px 10px rgba(0,0,0,0.05); margin-top: -15px; }
+    #video-container {
+      width: 100%; max-width: 280px; margin: 0 auto; border-radius: 10px;
+      overflow: hidden; background: #111; border: 2px solid #2e7d32; min-height: 180px;
+    }
+    video { width: 100%; display: block; transform: scaleX(-1); }
+    #canvasPreview { width: 100%; display: block; }
+  </style>
+</head>
+<body>
+  <div class="header-pondok text-center">
+    <h6 class="fw-bold mb-1"><i class="fas fa-mosque me-1"></i> ABSENSI ASATIDZ</h6>
+    <small class="opacity-75">PP Insan Kamil Darungan As Salafi</small>
+    <div id="clock" class="fw-bold fs-5 text-warning mt-1">00:00:00 WIB</div>
+  </div>
+
+  <div class="container mb-5 mt-2">
+    <div class="row justify-content-center">
+      <div class="col-md-6">
+        <div class="card card-custom p-3 bg-white">
+          <div id="data-alert" class="alert alert-warning text-center py-1 small fw-bold mb-2">
+            <i class="fas fa-spinner fa-spin"></i> Memuat data...
+          </div>
+          <div id="cam-alert" class="alert alert-secondary text-center py-1 small fw-bold mb-2">
+            Ketuk <b>Aktifkan Kamera</b> untuk mulai
+          </div>
+          <div id="face-alert" class="alert alert-secondary text-center py-1 small fw-bold mb-2">
+            <i class="fas fa-spinner fa-spin"></i> Menyiapkan deteksi wajah...
+          </div>
+
+          <form id="absenForm">
+            <div class="mb-2">
+              <label class="form-label small fw-bold">Nama Ustadz</label>
+              <select id="namaAsatidz" class="form-select form-select-sm" required>
+                <option value="">-- Memuat Data... --</option>
+              </select>
+            </div>
+
+            <div class="row mb-2">
+              <div class="col-6">
+                <label class="form-label small fw-bold">Jenis Absen</label>
+                <select id="jenisAbsen" class="form-select form-select-sm">
+                  <option value="Masuk">Masuk</option>
+                  <option value="Pulang">Pulang</option>
+                </select>
+              </div>
+              <div class="col-6">
+                <label class="form-label small fw-bold">Status</label>
+                <select id="statusKehadiran" class="form-select form-select-sm" onchange="toggleKet()">
+                  <option value="Hadir">Hadir</option>
+                  <option value="Izin">Izin</option>
+                  <option value="Sakit">Sakit</option>
+                  <option value="Dinas Luar">Dinas Luar</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="mb-2" id="boxKeterangan" style="display:none;">
+              <label class="form-label small fw-bold">Keterangan</label>
+              <textarea id="keterangan" class="form-control form-control-sm" rows="1" placeholder="Alasan..."></textarea>
+            </div>
+
+            <div class="mb-2 text-center" id="boxKamera">
+              <div id="video-container">
+                <video id="video" autoplay playsinline muted webkit-playsinline></video>
+                <canvas id="canvasPreview" style="display:none;"></canvas>
+              </div>
+              <canvas id="canvas" style="display:none;"></canvas>
+
+              <div class="mt-2 d-flex flex-wrap justify-content-center gap-1">
+                <button type="button" id="btnStartCam" class="btn btn-success btn-sm">
+                  <i class="fas fa-video"></i> Aktifkan Kamera
+                </button>
+                <button type="button" id="btnCapture" class="btn btn-outline-success btn-sm" disabled>
+                  <i class="fas fa-camera"></i> Ambil Foto
+                </button>
+                <button type="button" id="btnRetake" class="btn btn-outline-secondary btn-sm" style="display:none;">
+                  <i class="fas fa-redo"></i> Ulang
+                </button>
+              </div>
+              <div class="small text-muted mt-1">Foto hanya dari kamera web — tidak bisa dari galeri</div>
+            </div>
+
+            <button type="submit" id="btnSubmit" class="btn btn-success w-100 btn-sm fw-bold py-2" disabled>
+              KIRIM ABSENSI
+            </button>
+          </form>
+        </div>
+
+        <div class="card border-0 rounded-3 shadow-sm mt-3 p-2 bg-white">
+          <span class="small fw-bold text-success mb-1"><i class="fas fa-history"></i> Terakhir Hari Ini</span>
+          <div id="riwayatList" class="small text-muted">Memuat...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const GAS_URL = 'https://script.google.com/macros/s/AKfycbwL_dasYon2Kiec7kgQEpR7I1DEm-q8kY5c0GRiTImL91VLPvmTxbPyIhSttCvB64iRKw/exec';
+    const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model/';
+
+    let capImg = '';
+    let faceReady = false;
+    let camReady = false;
+    let mediaStream = null;
+    let faceLoop = null;
+
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const canvasPreview = document.getElementById('canvasPreview');
+
+    setInterval(() => {
+      document.getElementById('clock').innerText =
+        new Date().toLocaleTimeString('id-ID') + ' WIB';
+    }, 1000);
+
+    window.onload = function () {
+      loadFaceModels();
+      fetch(GAS_URL + '?action=init')
+        .then(r => r.json())
+        .then(init)
+        .catch(err => {
+          const box = document.getElementById('data-alert');
+          box.className = 'alert alert-danger text-center py-1 small fw-bold mb-2';
+          box.innerHTML = '<i class="fas fa-ban"></i> Gagal memuat data: ' + err.message;
+        });
+      loadRiw();
+    };
+
+    function escapeHtml(s) {
+      return String(s || '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function setCamAlert(type, html) {
+      const box = document.getElementById('cam-alert');
+      box.className = 'alert alert-' + type + ' text-center py-1 small fw-bold mb-2';
+      box.innerHTML = html;
+    }
+
+    function setFaceAlert(type, html) {
+      const box = document.getElementById('face-alert');
+      box.className = 'alert alert-' + type + ' text-center py-1 small fw-bold mb-2';
+      box.innerHTML = html;
+    }
+
+    function init(res) {
+      const sel = document.getElementById('namaAsatidz');
+      sel.innerHTML = '<option value="">-- Pilih Nama --</option>';
+      (res.asatidz || []).forEach(u => {
+        sel.innerHTML += '<option value="' + escapeHtml(u.nama) + '">' +
+          escapeHtml(u.nama) + ' (' + escapeHtml(u.jabatan || '') + ')</option>';
+      });
+      document.getElementById('btnSubmit').disabled = false;
+      const box = document.getElementById('data-alert');
+      if ((res.asatidz || []).length) {
+        box.className = 'alert alert-success text-center py-1 small fw-bold mb-2';
+        box.innerHTML = '<i class="fas fa-check-circle"></i> Data siap';
+      } else {
+        box.className = 'alert alert-warning text-center py-1 small fw-bold mb-2';
+        box.innerHTML = '<i class="fas fa-exclamation-triangle"></i> Sheet Asatidz masih kosong';
+      }
+    }
+
+    async function loadFaceModels() {
+      try {
+        if (typeof faceapi === 'undefined') throw new Error('Library face-api tidak termuat');
+        await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+        faceReady = true;
+        setFaceAlert('warning', '<i class="fas fa-user"></i> Aktifkan kamera, lalu hadapkan wajah');
+      } catch (e) {
+        setFaceAlert('danger', '<i class="fas fa-ban"></i> Model wajah gagal: ' + (e.message || e));
+      }
+    }
+
+    function opsiDeteksi() {
+      return new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.3 });
+    }
+
+    function ambilFrame() {
+      const c = document.createElement('canvas');
+      c.width = video.videoWidth;
+      c.height = video.videoHeight;
+      c.getContext('2d').drawImage(video, 0, 0);
+      return c;
+    }
+
+    async function cekWajah() {
+      if (!faceReady) return { ok: false, msg: 'Model wajah belum siap' };
+      if (!camReady || !video.videoWidth) return { ok: false, msg: 'Kamera belum siap' };
+      const frame = ambilFrame();
+      const dets = await faceapi.detectAllFaces(frame, opsiDeteksi());
+      if (!dets || !dets.length) {
+        return { ok: false, msg: 'Wajah belum terdeteksi. Dekatkan wajah.' };
+      }
+      const det = dets.sort((a, b) => b.box.area - a.box.area)[0];
+      const minSize = Math.min(frame.width, frame.height) * 0.08;
+      if (det.box.width < minSize || det.box.height < minSize) {
+        return { ok: false, msg: 'Wajah terlalu kecil. Mendekat.' };
+      }
+      return { ok: true, msg: 'Wajah terdeteksi — siap ambil foto' };
+    }
+
+    function pantauWajah() {
+      if (faceLoop) clearInterval(faceLoop);
+      faceLoop = setInterval(async () => {
+        if (!faceReady || !camReady || video.style.display === 'none') return;
+        if (document.getElementById('boxKamera').style.display === 'none') return;
+        try {
+          const res = await cekWajah();
+          setFaceAlert(res.ok ? 'success' : 'warning',
+            (res.ok ? '<i class="fas fa-user-check"></i> ' : '<i class="fas fa-user-times"></i> ') + res.msg);
+        } catch (e) {}
+      }, 800);
+    }
+
+    function tungguVideoSiap(timeoutMs) {
+      return new Promise((resolve, reject) => {
+        const start = Date.now();
+        const tick = () => {
+          if (video.videoWidth > 0 && video.videoHeight > 0) {
+            resolve();
+            return;
+          }
+          if (Date.now() - start > timeoutMs) {
+            reject(new Error('Timeout menunggu kamera'));
+            return;
+          }
+          requestAnimationFrame(tick);
+        };
+        tick();
+      });
+    }
+
+    async function startCamera() {
+      setCamAlert('warning', '<i class="fas fa-spinner fa-spin"></i> Mengaktifkan kamera...');
+      document.getElementById('btnStartCam').disabled = true;
+      document.getElementById('btnCapture').disabled = true;
+      camReady = false;
+      capImg = '';
+
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error('Browser tidak mendukung kamera web atau bukan koneksi HTTPS.');
+        }
+
+        if (mediaStream) {
+          mediaStream.getTracks().forEach(t => t.stop());
+          mediaStream = null;
+        }
+
+        const trials = [
+          { video: { facingMode: { ideal: 'user' }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false },
+          { video: { facingMode: 'user' }, audio: false },
+          { video: true, audio: false }
+        ];
+
+        let lastErr = null;
+        for (const c of trials) {
+          try {
+            mediaStream = await navigator.mediaDevices.getUserMedia(c);
+            break;
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+        if (!mediaStream) throw lastErr || new Error('Gagal akses kamera');
+
+        video.srcObject = mediaStream;
+        video.style.display = 'block';
+        canvasPreview.style.display = 'none';
+
+        try {
+          await video.play();
+        } catch (playErr) {
+          console.warn('Autoplay warning:', playErr);
+        }
+
+        await tungguVideoSiap(12000);
+
+        camReady = true;
+        document.getElementById('btnCapture').disabled = false;
+        document.getElementById('btnStartCam').disabled = false;
+        document.getElementById('btnStartCam').innerHTML = '<i class="fas fa-sync"></i> Restart Kamera';
+        document.getElementById('btnRetake').style.display = 'none';
+        setCamAlert('success', '<i class="fas fa-check-circle"></i> Kamera siap (' +
+          video.videoWidth + 'x' + video.videoHeight + ')');
+        pantauWajah();
+      } catch (err) {
+        camReady = false;
+        document.getElementById('btnStartCam').disabled = false;
+        document.getElementById('btnCapture').disabled = true;
+        const msg = (err && err.name ? err.name + ': ' : '') + (err && err.message ? err.message : err);
+        setCamAlert('danger', '<i class="fas fa-ban"></i> Kamera gagal — ' + msg);
+      }
+    }
+
+    document.getElementById('btnStartCam').onclick = startCamera;
+
+    function resetFoto() {
+      capImg = '';
+      video.style.display = 'block';
+      canvasPreview.style.display = 'none';
+      document.getElementById('btnCapture').disabled = !camReady;
+      document.getElementById('btnRetake').style.display = 'none';
+    }
+
+    document.getElementById('btnRetake').onclick = resetFoto;
+
+    document.getElementById('btnCapture').onclick = async () => {
+      if (!camReady || !video.videoWidth) {
+        Swal.fire('Perhatian', 'Kamera belum siap. Ketuk Aktifkan Kamera dulu.', 'warning');
+        return;
+      }
+      if (!faceReady) {
+        Swal.fire('Perhatian', 'Deteksi wajah belum siap.', 'warning');
+        return;
+      }
+
+      const cek = await cekWajah();
+      if (!cek.ok) {
+        Swal.fire('Perhatian', cek.msg, 'warning');
+        return;
+      }
+
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, 0, 0);
+
+      capImg = canvas.toDataURL('image/jpeg', 0.7);
+
+      canvasPreview.width = canvas.width;
+      canvasPreview.height = canvas.height;
+      canvasPreview.getContext('2d').drawImage(canvas, 0, 0);
+      video.style.display = 'none';
+      canvasPreview.style.display = 'block';
+      document.getElementById('btnCapture').disabled = true;
+      document.getElementById('btnRetake').style.display = 'inline-block';
+      setFaceAlert('success', '<i class="fas fa-user-check"></i> Foto dari kamera web valid');
+    };
+
+    function toggleKet() {
+      const st = document.getElementById('statusKehadiran').value;
+      const perluFoto = st === 'Hadir';
+      document.getElementById('boxKeterangan').style.display = perluFoto ? 'none' : 'block';
+      document.getElementById('boxKamera').style.display = perluFoto ? 'block' : 'none';
+      document.getElementById('cam-alert').style.display = perluFoto ? 'block' : 'none';
+      document.getElementById('face-alert').style.display = perluFoto ? 'block' : 'none';
+      if (!perluFoto) {
+        capImg = '';
+      }
+    }
+
+    document.getElementById('absenForm').onsubmit = (e) => {
+      e.preventDefault();
+      const status = document.getElementById('statusKehadiran').value;
+      const nama = document.getElementById('namaAsatidz').value;
+      if (!nama) {
+        Swal.fire('Perhatian', 'Pilih nama ustadz dulu.', 'warning');
+        return;
+      }
+      if (status === 'Hadir' && !capImg) {
+        Swal.fire('Perhatian', 'Ambil foto dari kamera web dulu!', 'warning');
+        return;
+      }
+
+      Swal.fire({ title: 'Menyimpan...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+
+      // Menggunakan text/plain agar tidak memicu preflight CORS bermasalah pada Google Apps Script
+      fetch(GAS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          nama: nama,
+          jenis: document.getElementById('jenisAbsen').value,
+          status: status,
+          keterangan: document.getElementById('keterangan').value,
+          foto: capImg
+        })
+      })
+        .then(r => r.json())
+        .then(res => {
+          if (res && res.status === 'success') {
+            Swal.fire('Sukses', res.message, 'success');
+            document.getElementById('absenForm').reset();
+            document.getElementById('boxKeterangan').style.display = 'none';
+            document.getElementById('boxKamera').style.display = 'block';
+            document.getElementById('cam-alert').style.display = 'block';
+            document.getElementById('face-alert').style.display = 'block';
+            resetFoto();
+            loadRiw();
+          } else {
+            Swal.fire('Gagal', (res && res.message) || 'Gagal menyimpan.', 'error');
+          }
+        })
+        .catch(err => {
+          Swal.fire('Gagal', err.message || 'Koneksi ke server gagal.', 'error');
+        });
+    };
+
+    function loadRiw() {
+      fetch(GAS_URL + '?action=riwayat')
+        .then(r => r.json())
+        .then(data => {
+          const c = document.getElementById('riwayatList');
+          if (!data || !data.length) {
+            c.innerHTML = 'Belum ada data hari ini.';
+            return;
+          }
+          c.innerHTML = data.map(d =>
+            '• <b>' + escapeHtml(d.nama) + '</b> (' + escapeHtml(d.jenis) + ') - ' +
+            escapeHtml(d.status) + ' [' + escapeHtml(d.jam) + ']'
+          ).join('<br>');
+        })
+        .catch(() => {
+          document.getElementById('riwayatList').innerHTML = 'Gagal memuat riwayat.';
+        });
+    }
+  </script>
+</body>
+</html>
